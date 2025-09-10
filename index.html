@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drone Dashboard</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <style>
+        body {
+            font-family: "Inter", sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            background-color: #0d0c22;
+            color: #ffffff;
+        }
+
+        .container-bg {
+            background-image: linear-gradient(135deg, #2a0b3f 0%, #1a1a2e 100%);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3), 0 5px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        #map-container {
+            position: relative;
+            height: 100%;
+            width: 100%;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+            border: 2px solid #5a0e88;
+        }
+
+        .leaflet-container {
+            background-color: #1a1a2e;
+        }
+
+        .leaflet-control-container,
+        .leaflet-popup-content-wrapper {
+            background-color: #272740 !important;
+            color: #ffffff !important;
+        }
+
+        .alert-box {
+            position: fixed;
+            top: 2rem;
+            right: 2rem;
+            z-index: 1000;
+            background-color: #ff3333;
+            color: white;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.08);
+            display: none;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+        }
+        .show-alert {
+            display: block;
+            opacity: 1;
+        }
+        .text-shadow {
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+        .dot-pulse {
+            animation: pulse-animation 2s infinite;
+        }
+        @keyframes pulse-animation {
+            0% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 0.8; }
+        }
+        
+        .floating-button {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            background-color: #a855f7;
+            color: white;
+            padding: 0.75rem 1rem;
+            border-radius: 9999px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+            transition: all 0.2s ease-in-out;
+        }
+        .floating-button:hover {
+            transform: scale(1.05);
+            background-color: #9333ea;
+        }
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            display: none;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-900 text-white h-screen p-4 flex flex-col lg:flex-row gap-4">
+
+    <!-- Alert Box -->
+    <div id="alertBox" class="alert-box">
+        <div id="alertText" class="font-bold"></div>
+    </div>
+    
+    <!-- Coordinate Input Modal -->
+    <div id="coordModal" class="modal">
+        <div class="bg-gray-800 p-8 rounded-2xl shadow-lg border border-purple-800 w-full max-w-sm flex flex-col gap-4">
+            <h3 class="text-xl font-bold text-center text-purple-200">Set Waypoint Coordinates</h3>
+            <div class="flex flex-col gap-2">
+                <label for="latInput" class="text-sm text-gray-400">Latitude</label>
+                <input type="number" id="latInput" class="w-full p-2 rounded-lg bg-gray-700 text-white border border-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="e.g., 28.7501">
+            </div>
+            <div class="flex flex-col gap-2">
+                <label for="lngInput" class="text-sm text-gray-400">Longitude</label>
+                <input type="number" id="lngInput" class="w-full p-2 rounded-lg bg-gray-700 text-white border border-gray-600 focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="e.g., 77.1175">
+            </div>
+            <button id="submitCoordsBtn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-xl transition-all transform hover:scale-105 active:scale-95">Set Waypoint</button>
+            <button id="cancelCoordsBtn" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl transition-all transform hover:scale-105 active:scale-95">Cancel</button>
+        </div>
+    </div>
+
+    <!-- RTL Confirmation Modal -->
+    <div id="rtlModal" class="modal">
+        <div class="bg-gray-800 p-8 rounded-2xl shadow-lg border border-purple-800 w-full max-w-sm flex flex-col gap-4">
+            <h3 class="text-xl font-bold text-center text-red-400">Confirm RTL Command</h3>
+            <p class="text-gray-300 text-center">Are you sure you want to command the drone to return to launch? This will cancel the current mission.</p>
+            <div class="flex gap-4">
+                <button id="confirmRTLBtn" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-xl transition-all transform hover:scale-105 active:scale-95">Confirm</button>
+                <button id="cancelRTLBtn" class="flex-1 bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-xl transition-all transform hover:scale-105 active:scale-95">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Main Content Area -->
+    <main class="flex-1 flex flex-col lg:flex-row gap-4 h-full">
+
+        <!-- Left Column: Map -->
+        <div class="flex-1 container-bg p-6 rounded-3xl grid grid-rows-[1fr] gap-6 h-full">
+            <div class="row-start-1 bg-gray-900 rounded-2xl shadow-xl p-4 h-full">
+                <div id="map-container">
+                    <div id="map"></div>
+                    <!-- Manual Waypoint Button -->
+                    <button id="manualWaypointBtn" class="floating-button flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z" clip-rule="evenodd" />
+                        </svg>
+                        <span>Set Waypoint</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Controls & Telemetry -->
+        <div class="lg:w-1/4 p-6 container-bg rounded-3xl flex flex-col gap-6">
+            <div class="text-center">
+                <h1 class="text-3xl font-bold mb-2 text-purple-200">Drone Control</h1>
+                <p class="text-purple-400 font-semibold text-lg">Status: <span id="droneStatus" class="font-bold text-green-400">IDLE</span></p>
+                <p id="missionProgress" class="text-xs text-gray-400 font-medium mt-1 hidden"></p>
+            </div>
+
+            <!-- Telemetry Dashboard -->
+            <div class="bg-gray-900 p-2 rounded-2xl shadow-inner flex flex-col gap-3 border border-purple-800">
+                <h2 class="text-xl font-semibold text-center text-purple-300">Telemetry</h2>
+                <div class="flex flex-row justify-around">
+                    <div class="flex flex-col items-center">
+                        <p class="text-sm text-gray-400">Altitude</p>
+                        <p id="telemetry-altitude" class="text-xl font-mono text-teal-400">0 m</p>
+                    </div>
+                    <div class="flex flex-col items-center">
+                        <p class="text-sm text-gray-400">Speed</p>
+                        <p id="telemetry-speed" class="text-xl font-mono text-teal-400">0 m/s</p>
+                    </div>
+                    <div class="flex flex-col items-center">
+                        <p class="text-sm text-gray-400">Battery</p>
+                        <div class="flex items-center gap-1">
+                            <span id="telemetry-battery" class="text-xl font-mono text-lime-400">100%</span>
+                            <div class="w-2 h-2 rounded-full dot-pulse bg-lime-400" id="battery-indicator"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Console Log -->
+            <div class="bg-gray-900 p-2 rounded-2xl shadow-inner flex flex-col items-center justify-center border border-purple-800 h-24 overflow-hidden">
+                <div id="consoleLog" class="bg-gray-800 text-sm p-2 w-full h-full text-gray-200 rounded-xl flex items-center justify-center">
+                    <p id="consoleText" class="font-mono text-center"></p>
+                </div>
+            </div>
+            
+            <!-- Waypoint Controls -->
+            <div class="grid grid-cols-2 gap-4">
+                <button id="startMissionBtn" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">Start Mission</button>
+                <button id="clearWaypointsBtn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">Clear Waypoints</button>
+            </div>
+
+            <!-- Flight Commands -->
+            <div class="grid grid-cols-2 gap-4">
+                <button id="armBtn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">Arm</button>
+                <button id="takeoffBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">Take Off</button>
+                <button id="rtlBtn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">RTL</button>
+                <button id="payloadBtn" class="bg-orange-600 hover:bg-orange-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">Payload Release</button>
+                <button id="landBtn" class="col-span-2 bg-yellow-600 hover:bg-yellow-700 text-white font-bold py-2 px-4 rounded-xl shadow-lg transition-all transform hover:scale-105 active:scale-95">Land</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const HOME_LAT = 28.750103775686874;
+            const HOME_LNG = 77.1175193955144;
+
+            // --- STATE & CONFIG ---
+            let droneState = {
+                armed: false,
+                status: 'IDLE',
+                altitude: 0,
+                speed: 0,
+                battery: 100,
+                position: { lat: HOME_LAT, lng: HOME_LNG },
+                missionWaypoints: [],
+                waypointMarkers: [],
+                currentWaypointIndex: 0
+            };
+
+            const SIMULATION_INTERVAL = 100;
+            const GEOFENCE_CENTER = { lat: HOME_LAT, lng: HOME_LNG };
+            const GEOFENCE_RADIUS_KM = 2;
+            const FLIGHT_SPEED = 0.0001;
+            const TAKEOFF_ALTITUDE = 100;
+
+            // --- UI ELEMENTS ---
+            const statusEl = document.getElementById('droneStatus');
+            const missionProgressEl = document.getElementById('missionProgress');
+            const altitudeEl = document.getElementById('telemetry-altitude');
+            const speedEl = document.getElementById('telemetry-speed');
+            const batteryEl = document.getElementById('telemetry-battery');
+            const armBtn = document.getElementById('armBtn');
+            const takeoffBtn = document.getElementById('takeoffBtn');
+            const payloadBtn = document.getElementById('payloadBtn');
+            const landBtn = document.getElementById('landBtn');
+            const rtlBtn = document.getElementById('rtlBtn');
+            const startMissionBtn = document.getElementById('startMissionBtn');
+            const clearWaypointsBtn = document.getElementById('clearWaypointsBtn');
+            const alertBox = document.getElementById('alertBox');
+            const alertText = document.getElementById('alertText');
+            const batteryIndicatorEl = document.getElementById('battery-indicator');
+            const consoleLogEl = document.getElementById('consoleLog');
+            const consoleTextEl = document.getElementById('consoleText');
+            const manualWaypointBtn = document.getElementById('manualWaypointBtn');
+            const coordModal = document.getElementById('coordModal');
+            const submitCoordsBtn = document.getElementById('submitCoordsBtn');
+            const cancelCoordsBtn = document.getElementById('cancelCoordsBtn');
+            const latInput = document.getElementById('latInput');
+            const lngInput = document.getElementById('lngInput');
+            const rtlModal = document.getElementById('rtlModal');
+            const confirmRTLBtn = document.getElementById('confirmRTLBtn');
+            const cancelRTLBtn = document.getElementById('cancelRTLBtn');
+
+            // --- MAP INITIALIZATION ---
+            const map = L.map('map').setView([droneState.position.lat, droneState.position.lng], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            const droneIcon = L.divIcon({
+                className: 'custom-drone-icon',
+                html: '<span class="text-4xl text-purple-400 font-bold transform -rotate-45" style="filter: drop-shadow(0 0 5px #a855f7);">🚀</span>',
+                iconSize: [40, 40],
+                iconAnchor: [20, 20]
+            });
+            const droneMarker = L.marker([droneState.position.lat, droneState.position.lng], { icon: droneIcon }).addTo(map);
+            let pathLine = L.polyline([], { color: '#6ee7b7', weight: 3 }).addTo(map);
+            const geofenceCircle = L.circle([GEOFENCE_CENTER.lat, GEOFENCE_CENTER.lng], {
+                color: '#ff3333',
+                fillColor: '#ff3333',
+                fillOpacity: 0.1,
+                radius: GEOFENCE_RADIUS_KM * 1000
+            }).addTo(map);
+            const mapContainer = document.getElementById('map');
+            const resizeObserver = new ResizeObserver(() => {
+                map.invalidateSize();
+            });
+            resizeObserver.observe(mapContainer);
+
+            // --- UTILITY FUNCTIONS ---
+            function haversineDistance(coords1, coords2) {
+                function toRad(x) {
+                    return x * Math.PI / 180;
+                }
+                const R = 6371;
+                const dLat = toRad(coords2.lat - coords1.lat);
+                const dLon = toRad(coords2.lng - coords1.lng);
+                const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                    Math.cos(toRad(coords1.lat)) * Math.cos(toRad(coords2.lat)) *
+                    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                return R * c;
+            }
+
+            function logMessage(message) {
+                const timestamp = new Date().toLocaleTimeString();
+                consoleTextEl.textContent = `[${timestamp}] ${message}`;
+            }
+
+            function updateUI() {
+                statusEl.textContent = droneState.status.toUpperCase();
+                altitudeEl.textContent = `${droneState.altitude.toFixed(1)} m`;
+                speedEl.textContent = `${droneState.speed.toFixed(1)} m/s`;
+                batteryEl.textContent = `${droneState.battery.toFixed(0)}%`;
+
+                // Update mission progress display
+                if (droneState.status === 'MISSION' && droneState.missionWaypoints.length > 0) {
+                    missionProgressEl.textContent = `Waypoint: ${droneState.currentWaypointIndex + 1} / ${droneState.missionWaypoints.length}`;
+                    missionProgressEl.classList.remove('hidden');
+                } else {
+                    missionProgressEl.classList.add('hidden');
+                }
+
+                statusEl.style.color = droneState.armed ? '#4ade80' : '#f87171';
+                armBtn.disabled = droneState.armed;
+                takeoffBtn.disabled = !droneState.armed || droneState.status !== 'IDLE';
+                landBtn.disabled = !droneState.armed || droneState.status === 'IDLE' || droneState.status === 'TAKEOFF';
+                rtlBtn.disabled = !droneState.armed || droneState.status === 'IDLE' || droneState.status === 'TAKEOFF';
+                startMissionBtn.disabled = !droneState.armed || (droneState.status !== 'HOVERING' && droneState.status !== 'IDLE') || droneState.missionWaypoints.length === 0;
+                
+                // --- MODIFIED PAYLOAD BUTTON LOGIC ---
+                payloadBtn.disabled = !(droneState.armed && (droneState.status === 'MISSION' || droneState.status === 'HOVERING' || droneState.status === 'RTL'));
+
+                if (droneState.battery <= 20) {
+                    batteryEl.classList.remove('text-lime-400', 'text-yellow-500');
+                    batteryEl.classList.add('text-red-500');
+                    batteryIndicatorEl.classList.remove('bg-lime-400', 'bg-yellow-500');
+                    batteryIndicatorEl.classList.add('bg-red-500');
+                } else if (droneState.battery <= 50) {
+                    batteryEl.classList.remove('text-lime-400', 'text-red-500');
+                    batteryEl.classList.add('text-yellow-500');
+                    batteryIndicatorEl.classList.remove('bg-lime-400', 'bg-red-500');
+                    batteryIndicatorEl.classList.add('bg-yellow-500');
+                } else {
+                    batteryEl.classList.remove('text-red-500', 'text-yellow-500');
+                    batteryEl.classList.add('text-lime-400');
+                    batteryIndicatorEl.classList.remove('bg-red-500', 'bg-yellow-500');
+                    batteryIndicatorEl.classList.add('bg-lime-400');
+                }
+                
+                droneMarker.setLatLng([droneState.position.lat, droneState.position.lng]);
+            }
+
+            function showAlert(message, duration = 3000) {
+                alertText.textContent = message;
+                alertBox.classList.add('show-alert');
+                setTimeout(() => {
+                    alertBox.classList.remove('show-alert');
+                }, duration);
+                logMessage(message);
+            }
+            
+            function setWaypoint(latlng) {
+                droneState.missionWaypoints.push(latlng);
+                const newMarker = L.marker(latlng).addTo(map).bindPopup(`Waypoint #${droneState.missionWaypoints.length}`).openPopup();
+                droneState.waypointMarkers.push(newMarker);
+                
+                updatePath();
+                logMessage(`Waypoint #${droneState.missionWaypoints.length} added at Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}.`);
+            }
+
+            function updatePath() {
+                if (pathLine) {
+                    map.removeLayer(pathLine);
+                }
+                const pathCoords = [droneState.position, ...droneState.missionWaypoints].map(point => [point.lat, point.lng]);
+                pathLine = L.polyline(pathCoords, { color: '#6ee7b7', weight: 3 }).addTo(map);
+            }
+
+            function moveDrone() {
+                if (!droneState.armed) return;
+
+                if (droneState.status !== 'IDLE') {
+                    droneState.battery -= 0.05;
+                    if (droneState.battery <= 0) {
+                        droneState.battery = 0;
+                        droneState.status = 'LANDING';
+                        showAlert('LOW BATTERY! Landing now!');
+                    }
+
+                    let target = null;
+                    if (droneState.status === 'MISSION' && droneState.currentWaypointIndex < droneState.missionWaypoints.length) {
+                        target = droneState.missionWaypoints[droneState.currentWaypointIndex];
+                    } else if (droneState.status === 'RTL') {
+                        target = GEOFENCE_CENTER;
+                    } else if (droneState.status === 'LANDING') {
+                        // For landing, the target is the current position on the ground.
+                        target = { lat: droneState.position.lat, lng: droneState.position.lng };
+                    }
+
+                    if (target) {
+                        const current = droneState.position;
+                        const dist = haversineDistance(current, target);
+                        
+                        if (dist < 0.01) {
+                            // Drone has reached its target
+                            if (droneState.status === 'LANDING' && droneState.altitude <= 0.1) {
+                                droneState.status = 'IDLE';
+                                droneState.armed = false;
+                                droneState.altitude = 0;
+                                droneState.speed = 0;
+                                logMessage('Drone has landed and is now idle.');
+                            } else if (droneState.status === 'RTL') {
+                                droneState.status = 'HOVERING';
+                                droneState.speed = 0;
+                                logMessage('Drone is over the launch point, hovering...');
+                            } else if (droneState.status === 'MISSION') {
+                                logMessage(`Waypoint #${droneState.currentWaypointIndex + 1} reached.`);
+                                droneState.currentWaypointIndex++;
+                                if (droneState.currentWaypointIndex >= droneState.missionWaypoints.length) {
+                                    droneState.status = 'HOVERING';
+                                    droneState.speed = 0;
+                                    logMessage('Mission complete! All waypoints reached.');
+                                }
+                            }
+                        } else {
+                            // Move towards the target
+                            const latDiff = target.lat - current.lat;
+                            const lngDiff = target.lng - current.lng;
+                            const totalDiff = Math.sqrt(latDiff * latDiff + lngDiff * lngDiff);
+                            
+                            // Re-calculate the drone's position based on its speed and direction
+                            droneState.position.lat += (latDiff / totalDiff) * FLIGHT_SPEED;
+                            droneState.position.lng += (lngDiff / totalDiff) * FLIGHT_SPEED;
+                            droneState.speed = 5;
+                        }
+                    }
+
+                    if (droneState.status === 'TAKEOFF') {
+                        droneState.altitude += 2.0;
+                        if (droneState.altitude >= TAKEOFF_ALTITUDE) {
+                            droneState.altitude = TAKEOFF_ALTITUDE;
+                            droneState.status = 'HOVERING';
+                            droneState.speed = 0;
+                            logMessage('Drone reached target altitude. Hovering...');
+                        }
+                    } else if (droneState.status === 'LANDING') {
+                        droneState.altitude -= 5.0;
+                        if (droneState.altitude <= 0) {
+                            droneState.altitude = 0;
+                            droneState.speed = 0;
+                            if (droneState.status === 'LANDING') {
+                                droneState.status = 'IDLE';
+                                droneState.armed = false;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- EVENT LISTENERS ---
+            armBtn.addEventListener('click', () => {
+                if (!droneState.armed) {
+                    droneState.armed = true;
+                    showAlert('Drone Armed!');
+                    updateUI();
+                }
+            });
+
+            takeoffBtn.addEventListener('click', () => {
+                if (droneState.armed && droneState.status === 'IDLE') {
+                    droneState.status = 'TAKEOFF';
+                    logMessage('Taking off...');
+                }
+            });
+
+            landBtn.addEventListener('click', () => {
+                if (droneState.armed && droneState.status !== 'IDLE' && droneState.status !== 'TAKEOFF') {
+                    droneState.status = 'LANDING';
+                    logMessage('Landing...');
+                } else {
+                    showAlert('Cannot land while the drone is idle or taking off.', 5000);
+                }
+            });
+
+            rtlBtn.addEventListener('click', () => {
+                if (droneState.armed && droneState.status !== 'IDLE') {
+                    rtlModal.style.display = 'flex';
+                } else {
+                    showAlert('Cannot initiate RTL while the drone is idle or not armed.', 5000);
+                }
+            });
+            
+            confirmRTLBtn.addEventListener('click', () => {
+                rtlModal.style.display = 'none';
+                clearWaypointsAndPath();
+                droneState.status = 'RTL';
+                droneState.missionWaypoints.push(GEOFENCE_CENTER);
+                const rtlMarker = L.marker([GEOFENCE_CENTER.lat, GEOFENCE_CENTER.lng]).addTo(map).bindPopup("Launch Point").openPopup();
+                droneState.waypointMarkers.push(rtlMarker);
+                logMessage('Returning to Launch!');
+            });
+
+            cancelRTLBtn.addEventListener('click', () => {
+                rtlModal.style.display = 'none';
+                logMessage('RTL command canceled.');
+            });
+            
+            payloadBtn.addEventListener('click', () => {
+                if (droneState.armed && (droneState.status === 'MISSION' || droneState.status === 'HOVERING' || droneState.status === 'RTL')) {
+                    logMessage('Payload released!');
+                    showAlert('Payload Released!');
+                } else {
+                    showAlert('Cannot release payload. The drone is not airborne.', 5000);
+                }
+            });
+
+            startMissionBtn.addEventListener('click', () => {
+                if (droneState.armed && (droneState.status === 'HOVERING' || droneState.status === 'IDLE') && droneState.missionWaypoints.length > 0) {
+                    droneState.status = 'MISSION';
+                    droneState.currentWaypointIndex = 0;
+                    logMessage('Mission started!');
+                } else if (droneState.missionWaypoints.length === 0) {
+                    showAlert('No waypoints loaded. Please add a waypoint by clicking on the map.', 5000);
+                } else {
+                    showAlert('Drone is not ready for mission. It must be armed and hovering.', 5000);
+                }
+            });
+
+            function clearWaypointsAndPath() {
+                droneState.waypointMarkers.forEach(marker => map.removeLayer(marker));
+                droneState.waypointMarkers = [];
+                droneState.missionWaypoints = [];
+                if (pathLine) {
+                    map.removeLayer(pathLine);
+                    pathLine = L.polyline([], { color: '#6ee7b7', weight: 3 }).addTo(map);
+                }
+                logMessage('Waypoints and flight path cleared!');
+            }
+
+            clearWaypointsBtn.addEventListener('click', () => {
+                clearWaypointsAndPath();
+            });
+            
+            manualWaypointBtn.addEventListener('click', () => {
+                if (droneState.status === 'IDLE' || droneState.status === 'HOVERING' || droneState.status === 'TAKEOFF') {
+                    coordModal.style.display = 'flex';
+                } else {
+                    showAlert('Cannot add waypoints while the drone is in flight or RTL mode.', 5000);
+                }
+            });
+            
+            submitCoordsBtn.addEventListener('click', () => {
+                const lat = parseFloat(latInput.value);
+                const lng = parseFloat(lngInput.value);
+                if (isNaN(lat) || isNaN(lng)) {
+                    showAlert('Invalid coordinates. Please enter a valid number for both latitude and longitude.', 5000);
+                    return;
+                }
+                const newWaypoint = { lat, lng };
+                setWaypoint(newWaypoint);
+                coordModal.style.display = 'none';
+                latInput.value = '';
+                lngInput.value = '';
+            });
+            
+            cancelCoordsBtn.addEventListener('click', () => {
+                coordModal.style.display = 'none';
+                latInput.value = '';
+                lngInput.value = '';
+            });
+
+            map.on('click', (e) => {
+                if (droneState.status === 'IDLE' || droneState.status === 'HOVERING' || droneState.status === 'TAKEOFF') {
+                    setWaypoint(e.latlng);
+                } else {
+                    showAlert('Cannot add waypoints while the drone is in flight or RTL mode.', 5000);
+                }
+            });
+
+            // --- MAIN SIMULATION LOOP ---
+            setInterval(() => {
+                moveDrone();
+                updateUI();
+                updatePath();
+            }, SIMULATION_INTERVAL);
+
+            // Initial UI update and console message
+            updateUI();
+            logMessage("Click on the map or use the button to set a waypoint.");
+        });
+    </script>
+</body>
+</html>
